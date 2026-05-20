@@ -43,10 +43,10 @@ it arrive in the **Live Fills** feed over WebSocket and the totals re-compute.
 
 ### Five short answers
 
-1. **Strongest with from your stack:** TypeScript + Next.js + Tailwind. I'm fastest in the frontend layer end-to-end.
-2. **Steepest learning curve:** the regulated PII side. I've handled PII before, but CFTC/NFA-specific obligations (incident reporting, retention timing) I'd need a few days to get right rather than approximate.
-3. **Core strength not in your stack:** real-time data pipelines (RxJS / async iterables / backpressure) and design-system / UX engineering.
-4. **What I want to do day-to-day:** product engineering on the trader-facing surface — features users see, with real numbers on the line. I like the discipline that the wrong pixel costs money.
+1. **Strongest with from your stack:** the backend end-to-end — NestJS + Prisma + PostgreSQL, real-time WebSocket APIs (Socket.IO lifecycle, tenant-scoped rooms, backpressure), JWT/auth, and multi-tenant data isolation. I'm equally comfortable on the Next.js + Tailwind + TanStack Query side; I just lean backend when the hard parts are correctness and security.
+2. **Steepest learning curve:** **Redis specifically** — I know caching patterns (read-through, write-invalidate, TTL strategy, key design for tenant safety) and I've used Redis in production, but I'm not yet at the level of someone who's tuned cluster mode, eviction policies, or persistence/RDB tradeoffs under real load. The cache + Socket.IO adapter I wired here is well within what I've shipped; cluster ops would be the part I'd want to learn from someone senior to it.
+3. **Core strength not in your stack:** real-time data pipelines beyond Socket.IO (RxJS / async iterables / backpressure-aware streaming) and Postgres-level threat modeling (RLS policies, role separation, audit triggers).
+4. **What I want to do day-to-day:** product engineering on the trader-facing surface — features users see, with real numbers on the line. I like the discipline that the wrong pixel costs money, and I like that the backend has to be right or the pixel lies.
 5. **What I want to avoid:** owning unowned ops (i.e., being the de-facto on-call for infra I didn't choose). I'm happy to write IaC; I don't want to *be* the SRE.
 
 ### LLM disclosure
