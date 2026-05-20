@@ -11,7 +11,10 @@
 //   it is grep-able when adding new endpoints / selects.
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  // node:20-alpine ships musl + openssl 3; declare both targets so the
+  // engine binary is present whether prisma generate runs on the host or in the container.
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
 }
 
 datasource db {
