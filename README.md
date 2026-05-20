@@ -69,11 +69,11 @@ it's three nested if-blocks that work but read poorly.
 
 ```
 arrowfin-snapshot/
-├── api/                    NestJS (hexagonal) + Prisma + Socket.IO
+├── api/                    NestJS (hexagonal) + Prisma + Socket.IO + Redis
 │   ├── src/
 │   │   ├── domain/         pure types + pure SnapshotCalculator (no Nest, no Prisma)
-│   │   ├── application/    use-case service + ports (interfaces)
-│   │   └── infrastructure/ http/, ws/, persistence/, auth/, market-data/
+│   │   ├── application/    use-case service + ports (interfaces, incl. SnapshotCache)
+│   │   └── infrastructure/ http/, ws/, persistence/, auth/, market-data/, cache/ (Redis)
 │   ├── prisma/schema.prisma
 │   └── Dockerfile
 ├── web/                    Next.js 16 (App Router) + React 19 + Tailwind + TanStack Query
@@ -96,6 +96,26 @@ depends only on ports (`FillRepository`, `MarketDataPort`, `FillEventPublisher`)
 The infrastructure layer wires Prisma, Socket.IO and HTTP to those ports.
 The result is that the same `SnapshotService` would run unchanged against an
 in-memory test double, a Kafka publisher, or a different ORM.
+
+### Redis: what it's doing here
+
+Two concrete roles, both wired through ports:
+
+1. **Snapshot cache** ([snapshot.redis-cache.ts](api/src/infrastructure/cache/snapshot.redis-cache.ts)).
+   `GET /api/snapshot/me` reads the trader's window of fills + accounts +
+   instruments and aggregates them. The result is cached for **5 seconds**
+   under `snapshot:v1:<brokerId>:<traderId>` and **invalidated synchronously
+   on every fill write** (`recordDevFill` calls `cache.invalidate` *before*
+   `publishFill`, so a client that re-fetches on the WS notification gets
+   fresh numbers). The `brokerId` is the first key segment, so a buggy caller
+   physically cannot cross tenants. Cache failures never fail the request \u2014
+   they degrade to a recompute.
+
+2. **Socket.IO Redis adapter** ([snapshot.gateway.ts](api/src/infrastructure/ws/snapshot.gateway.ts)).
+   `server.adapter(createAdapter(pub, sub))` makes `server.to(room).emit(\u2026)`
+   work across API replicas. Without it, a fill landing on instance A would
+   never reach a subscriber connected to instance B. With it, the compose
+   stack scales horizontally by changing one number.
 
 ---
 
@@ -131,8 +151,9 @@ If you don't have it, follow the official instructions:
 ### What `docker compose up --build` does
 
 1. Brings up Postgres 16 with a named volume.
-2. Builds the API image, runs `prisma db push` against Postgres, then runs the seed (skips if `brokers` already populated — set `RESEED=1` to force).
-3. Builds the Next.js 16 image with `output: 'standalone'` and starts it on `:3001`.
+2. Brings up Redis 7 (used for the snapshot cache and the Socket.IO adapter).
+3. Builds the API image, runs `prisma db push` against Postgres, then runs the seed (skips if `brokers` already populated — set `RESEED=1` to force).
+4. Builds the Next.js 16 image with `output: 'standalone'` and starts it on `:3001`.
 
 ---
 
@@ -205,11 +226,10 @@ without a join to `accounts`. I'd reinforce this in production with a Postgres
 RLS policy on `fills` so that even a raw `SELECT` from a misconfigured client
 can't see other tenants' rows.
 
-**One thing I'd change with a second day:** swap the in-memory
-`MarketDataService` for a tiny Redis pub/sub channel and run two API replicas
-behind the WebSocket gateway. Right now if you scaled `api` to two replicas in
-compose, a fill landing on instance A would never reach a subscriber connected
-to instance B. The fix is small — wrap `publishFill` in a Redis publish and
-have every instance subscribe — but I cut it because the assessment runs
-single-instance and I wanted the security writeup to be the longest section,
-not the infra writeup.
+**One thing I'd change with a second day:** move the in-memory
+`MarketDataService` last-price map into Redis (or, better, behind a proper
+market-data port talking to a CME ITCH feed handler). Today, last prices are
+seeded from observed fills inside each API process — fine for a demo, but two
+API replicas would drift apart for symbols that don't trade frequently. The
+Socket.IO Redis adapter already shares fill events across instances; the
+last-price map is the remaining piece of process-local state I'd kill next.

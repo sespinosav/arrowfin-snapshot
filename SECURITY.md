@@ -40,6 +40,17 @@ the publisher (`SnapshotGateway.publishFill`) only emits with `.to(roomKey(...))
 — never `.broadcast`, never namespace-wide. To leak across tenants, an attacker
 would have to forge a JWT, which requires the `JWT_SECRET`.
 
+**Note on the Socket.IO Redis adapter.** The gateway uses
+[`@socket.io/redis-adapter`](api/src/infrastructure/ws/snapshot.gateway.ts) so
+`server.to(room).emit(…)` fans out across API replicas through Redis pub/sub.
+The adapter publishes by *room name* — it does not bypass auth or membership.
+Each replica still verifies the JWT on connection and joins the socket to the
+server-named tenant room. A foreign replica cannot leak to a trader because
+delivery is gated by local room membership, and a malicious actor with Redis
+access would have to inject a packet on `socket.io#/<room>` *and* be on the
+same Redis instance — in prod we'd put Redis on a private subnet with
+`requirepass` + TLS.
+
 ---
 
 ## 2. Tenant isolation
@@ -50,6 +61,7 @@ every Prisma query includes `brokerId` in the `where` clause. See:
 
 - [`FillPrismaRepository.listForTraderInWindow`](api/src/infrastructure/persistence/fill.prisma.repository.ts): `where: { brokerId, account: { traderId, brokerId }, … }` — note `brokerId` is asserted **on both `fills` and `accounts`**, not just one.
 - [`AccountPrismaRepository.findOwned`](api/src/infrastructure/persistence/account.prisma.repository.ts): `findFirst({ where: { id, brokerId, traderId } })` — the only way to get an `Account` by id requires *both* tenant and trader ownership; this is what blocks the dev-fill IDOR.
+- [`SnapshotRedisCache`](api/src/infrastructure/cache/snapshot.redis-cache.ts): the cache key is `snapshot:v1:<brokerId>:<traderId>` and is built *inside* the adapter from the parameters — callers cannot pass a pre-built key. A caller bug that passed the wrong `brokerId` could only return cache entries for *that* broker, never cross over.
 
 **Schema-level defence-in-depth.** The `fills` table carries `broker_id` as a
 denormalised column — not derived through `account → broker` at query time.
@@ -163,9 +175,10 @@ enumeration channel.
 Specific, in priority order:
 
 - **Per-trader rate limits on REST + WebSocket.** `@nestjs/throttler` with a
-  Redis store keyed by `brokerId:traderId`, plus a Socket.IO middleware that
-  drops connections exceeding N reconnects/min. Today a misbehaving client (or
-  a credential-stuffing attempt against `dev-login`) is unmetered.
+  Redis store keyed by `brokerId:traderId` (Redis is already running in this
+  stack), plus a Socket.IO middleware that drops connections exceeding N
+  reconnects/min. Today a misbehaving client (or a credential-stuffing attempt
+  against `dev-login`) is unmetered.
 - **Structured audit log to an append-only sink.** Every authenticated request
   + every WS room join + every dev-fill insertion writes a row to an
   immutable audit table (or, better, an external service like AWS QLDB).
