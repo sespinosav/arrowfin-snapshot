@@ -1,10 +1,11 @@
-import { Inject, Injectable, Logger, ForbiddenException } from '@nestjs/common';
+import { Inject, Injectable, Logger, ForbiddenException, Optional } from '@nestjs/common';
 import {
   ACCOUNT_REPOSITORY,
   FILL_EVENT_PUBLISHER,
   FILL_REPOSITORY,
   INSTRUMENT_REPOSITORY,
   MARKET_DATA_PORT,
+  SNAPSHOT_CACHE,
 } from '../ports/tokens';
 import {
   AccountRepository,
@@ -13,8 +14,12 @@ import {
   InstrumentRepository,
   MarketDataPort,
 } from '../ports/repositories';
+import { SnapshotCache } from '../ports/cache';
 import { SnapshotCalculator } from '../../domain/snapshot/snapshot.calculator';
 import { TraderSnapshot, FillDomain } from '../../domain/snapshot/snapshot.model';
+
+/** Snapshot cache TTL. Short so a missed invalidation self-heals quickly. */
+const SNAPSHOT_TTL_SECONDS = 5;
 
 @Injectable()
 export class SnapshotService {
@@ -26,6 +31,7 @@ export class SnapshotService {
     @Inject(INSTRUMENT_REPOSITORY) private readonly instruments: InstrumentRepository,
     @Inject(MARKET_DATA_PORT) private readonly market: MarketDataPort,
     @Inject(FILL_EVENT_PUBLISHER) private readonly publisher: FillEventPublisher,
+    @Optional() @Inject(SNAPSHOT_CACHE) private readonly cache: SnapshotCache | null = null,
   ) {}
 
   /**
@@ -33,6 +39,12 @@ export class SnapshotService {
    * boundary: `brokerId` comes from the JWT, never from the request body.
    */
   async getTraderSnapshot(brokerId: string, traderId: string): Promise<TraderSnapshot> {
+    // Cache lookup. Key is tenant-scoped by construction (see SnapshotRedisCache).
+    if (this.cache) {
+      const cached = await this.cache.get(brokerId, traderId);
+      if (cached) return cached;
+    }
+
     // "Today" — fixed dataset date in dev; in prod this would be exchange-session aware.
     const { dayStart, asOf } = computeDayWindow();
 
@@ -64,13 +76,19 @@ export class SnapshotService {
       ),
     );
 
-    return SnapshotCalculator.aggregate(
+    const snapshot = SnapshotCalculator.aggregate(
       traderId,
       brokerId,
       accountSnapshots,
       dayStart,
       asOf,
     );
+
+    if (this.cache) {
+      // Fire-and-forget set is fine; on failure we just recompute next request.
+      await this.cache.set(brokerId, traderId, snapshot, SNAPSHOT_TTL_SECONDS);
+    }
+    return snapshot;
   }
 
   /**
@@ -109,6 +127,9 @@ export class SnapshotService {
     });
 
     this.market.observe(input.instrumentSymbol, input.price);
+    // Invalidate BEFORE publishing the WS event so any client that immediately
+    // re-fetches /snapshot/me on the fill notification gets fresh numbers.
+    if (this.cache) await this.cache.invalidate(brokerId, traderId);
     this.publisher.publishFill(brokerId, traderId, fill);
     this.logger.log(
       `dev-fill brokerId=${brokerId} traderId=${traderId} acct=${input.accountId} sym=${input.instrumentSymbol}`,

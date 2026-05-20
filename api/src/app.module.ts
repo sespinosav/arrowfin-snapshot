@@ -10,6 +10,8 @@ import { SnapshotController } from './infrastructure/http/snapshot.controller';
 import { DevFillsController } from './infrastructure/http/dev-fills.controller';
 import { SnapshotGateway } from './infrastructure/ws/snapshot.gateway';
 import { MarketDataService } from './infrastructure/market-data/market-data.service';
+import { RedisModule } from './infrastructure/cache/redis.module';
+import { SnapshotRedisCache } from './infrastructure/cache/snapshot.redis-cache';
 
 import { FillPrismaRepository } from './infrastructure/persistence/fill.prisma.repository';
 import { AccountPrismaRepository } from './infrastructure/persistence/account.prisma.repository';
@@ -21,6 +23,7 @@ import {
   INSTRUMENT_REPOSITORY,
   MARKET_DATA_PORT,
   FILL_EVENT_PUBLISHER,
+  SNAPSHOT_CACHE,
 } from './application/ports/tokens';
 
 @Module({
@@ -31,6 +34,7 @@ import {
       secret: process.env.JWT_SECRET ?? 'dev-only-do-not-use',
       signOptions: { expiresIn: process.env.JWT_EXPIRES_IN ?? '8h' },
     }),
+    RedisModule,
   ],
   controllers: [
     HealthController,
@@ -44,12 +48,14 @@ import {
     SnapshotGateway,
     MarketDataService,
     SnapshotService,
+    SnapshotRedisCache,
 
     { provide: FILL_REPOSITORY, useClass: FillPrismaRepository },
     { provide: ACCOUNT_REPOSITORY, useClass: AccountPrismaRepository },
     { provide: INSTRUMENT_REPOSITORY, useClass: InstrumentPrismaRepository },
     { provide: MARKET_DATA_PORT, useExisting: MarketDataService },
     { provide: FILL_EVENT_PUBLISHER, useExisting: SnapshotGateway },
+    { provide: SNAPSHOT_CACHE, useExisting: SnapshotRedisCache },
   ],
 })
 export class AppModule {}

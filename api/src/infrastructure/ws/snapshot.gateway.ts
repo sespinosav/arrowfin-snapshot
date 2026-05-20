@@ -1,14 +1,18 @@
-import { Logger } from '@nestjs/common';
+import { Inject, Logger, Optional } from '@nestjs/common';
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
 import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
+import { createAdapter } from '@socket.io/redis-adapter';
+import type { Redis } from 'ioredis';
 import { FillEventPublisher } from '../../application/ports/repositories';
 import { FillDomain } from '../../domain/snapshot/snapshot.model';
+import { REDIS_PUB, REDIS_SUB } from '../cache/redis.module';
 
 /**
  * Tenant-scoped Socket.IO gateway.
@@ -33,14 +37,29 @@ import { FillDomain } from '../../domain/snapshot/snapshot.model';
   // path defaults to /socket.io
 })
 export class SnapshotGateway
-  implements OnGatewayConnection, OnGatewayDisconnect, FillEventPublisher
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, FillEventPublisher
 {
   private readonly logger = new Logger(SnapshotGateway.name);
 
   @WebSocketServer()
   server!: Server;
 
-  constructor(private readonly jwt: JwtService) {}
+  constructor(
+    private readonly jwt: JwtService,
+    @Optional() @Inject(REDIS_PUB) private readonly pub: Redis | null = null,
+    @Optional() @Inject(REDIS_SUB) private readonly sub: Redis | null = null,
+  ) {}
+
+  afterInit(server: Server) {
+    if (this.pub && this.sub) {
+      // Fan out emits across all API replicas so `server.to(room).emit(...)`
+      // reaches clients regardless of which node they connected to.
+      server.adapter(createAdapter(this.pub, this.sub));
+      this.logger.log('socket.io redis-adapter attached');
+    } else {
+      this.logger.warn('redis clients not provided — running with in-memory adapter (single instance only)');
+    }
+  }
 
   async handleConnection(client: Socket) {
     try {
