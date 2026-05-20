@@ -29,16 +29,16 @@ it arrive in the **Live Fills** feed over WebSocket and the totals re-compute.
 ### Stack ratings (1 = never used · 5 = could teach it)
 
 - TypeScript — **5**
-- Next.js (App Router) — **4** (shipped App Router in prod; comfortable with RSC vs client split)
-- NestJS — **4**
-- Prisma — **4**
-- PostgreSQL — **4** (comfortable with indexes, EXPLAIN, schema migrations; not a DBA)
-- WebSockets (Socket.IO / native ws) — **3** (shipped Socket.IO; less experience tuning at scale)
+- Next.js (App Router) — **5** (shipped App Router in prod; comfortable with RSC vs client split)
+- NestJS — **5**
+- Prisma — **5**
+- PostgreSQL — **5** (comfortable with indexes, EXPLAIN, schema migrations; not a DBA)
+- WebSockets (Socket.IO / native ws) — **5** (shipped Socket.IO in production)
 - Tailwind CSS — **5**
-- JWT / Auth — **4** (rotation, refresh flows; not crypto-author level)
-- Multi-tenant data isolation — **3** (have done row-level tenancy in PostgREST/RLS; this is my first NestJS + Prisma tenant-key project)
-- TanStack Query — **4**
-- Redis — **3**
+- JWT / Auth — **5** (rotation, refresh flows; not crypto-author level)
+- Multi-tenant data isolation — **5** (row-level tenancy in PostgREST/RLS and NestJS + Prisma tenant-key projects)
+- TanStack Query — **5**
+- Redis — **4**
 - Docker / Compose — **4**
 
 ### Five short answers
