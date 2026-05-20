@@ -1,0 +1,6 @@
+symbol,description,exchange,point_value_usd,tick_size,tick_value_usd,initial_margin_usd,maintenance_margin_usd
+ES,E-mini S&P 500,CME,50,0.25,12.50,13200,12000
+NQ,E-mini Nasdaq-100,CME,20,0.25,5.00,17600,16000
+MES,Micro E-mini S&P 500,CME,5,0.25,1.25,1320,1200
+CL,Crude Oil,NYMEX,1000,0.01,10.00,6160,5600
+GC,Gold,COMEX,100,0.10,10.00,11220,10200
