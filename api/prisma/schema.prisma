@@ -1,0 +1,152 @@
+// Prisma schema for the ArrowFin Trader Daily Snapshot
+//
+// Design notes:
+// - `brokerId` is the tenant key and appears on every row that can be queried
+//   from a user-facing endpoint (Trader, Account, Fill). This lets us enforce
+//   tenant isolation with a single WHERE on the read path AND lets the DB
+//   compound-index every query on (brokerId, <hot column>).
+// - Fills carry brokerId (denormalised) precisely so that a forgotten join to
+//   `accounts` cannot leak data across tenants. See SECURITY.md §2.
+// - PII columns on Trader are tagged in the schema with a doc-comment so that
+//   it is grep-able when adding new endpoints / selects.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum BrokerType {
+  retail
+  prop_firm
+}
+
+enum AccountType {
+  funded
+  demo
+  pro
+  pro_plus @map("pro+")
+  eval
+}
+
+enum AccountStatus {
+  active
+  restricted
+  closed
+}
+
+enum Side {
+  BUY
+  SELL
+}
+
+enum Liquidity {
+  M // maker
+  T // taker
+}
+
+model Broker {
+  id              String     @id
+  name            String
+  type            BrokerType
+  whiteLabelName  String?    @map("white_label_name")
+  apiKeyHash      String     @map("api_key_hash")
+  createdAt       DateTime   @map("created_at")
+
+  traders  Trader[]
+  accounts Account[]
+  fills    Fill[]
+
+  @@map("brokers")
+}
+
+model Trader {
+  id            String   @id
+  brokerId      String   @map("broker_id")
+  firstName     String   @map("first_name")    /// PII
+  lastName      String   @map("last_name")     /// PII
+  email         String                          /// PII
+  phone         String?                         /// PII
+  dob           DateTime?                       /// PII
+  ssnLast4      String?  @map("ssn_last4")     /// PII (sensitive)
+  addressLine1  String?  @map("address_line1") /// PII
+  city          String?                         /// PII
+  state         String?                         /// PII
+  postalCode    String?  @map("postal_code")   /// PII
+  taxIdHash     String?  @map("tax_id_hash")   /// PII (hashed already)
+  kycStatus     String   @map("kyc_status")
+  notes         String?                         /// May contain leaked PII — never log raw
+  auditNotes    String?  @map("audit_notes")   /// Internal only — never expose to API
+  createdAt     DateTime @map("created_at")
+
+  broker   Broker    @relation(fields: [brokerId], references: [id])
+  accounts Account[]
+
+  // Two traders can share an email across different brokers (see dataset README)
+  @@unique([brokerId, email])
+  @@index([brokerId])
+  @@map("traders")
+}
+
+model Account {
+  id              String        @id
+  brokerId        String        @map("broker_id")
+  traderId        String        @map("trader_id")
+  accountNumber   String        @map("account_number")
+  accountType     AccountType   @map("account_type")
+  balance         Decimal       @db.Decimal(18, 2)
+  buyingPower     Decimal       @map("buying_power") @db.Decimal(18, 2)
+  maxPositionSize Int           @map("max_position_size")
+  status          AccountStatus
+  createdAt       DateTime      @map("created_at")
+
+  broker Broker @relation(fields: [brokerId], references: [id])
+  trader Trader @relation(fields: [traderId], references: [id])
+  fills  Fill[]
+
+  @@index([brokerId, traderId])
+  @@map("accounts")
+}
+
+model Instrument {
+  symbol               String  @id
+  description          String
+  exchange             String
+  pointValueUsd        Decimal @map("point_value_usd")        @db.Decimal(12, 4)
+  tickSize             Decimal @map("tick_size")              @db.Decimal(12, 6)
+  tickValueUsd         Decimal @map("tick_value_usd")         @db.Decimal(12, 4)
+  initialMarginUsd     Decimal @map("initial_margin_usd")     @db.Decimal(18, 2)
+  maintenanceMarginUsd Decimal @map("maintenance_margin_usd") @db.Decimal(18, 2)
+
+  fills Fill[]
+
+  @@map("instruments")
+}
+
+model Fill {
+  id               String    @id
+  brokerId         String    @map("broker_id")       // denormalised tenant key
+  accountId        String    @map("account_id")
+  instrumentSymbol String    @map("instrument_symbol")
+  side             Side
+  quantity         Int
+  price            Decimal   @db.Decimal(18, 6)
+  filledAt         DateTime  @map("filled_at")
+  orderId          String    @map("order_id")
+  liquidity        Liquidity
+  commissionUsd    Decimal   @map("commission_usd") @db.Decimal(12, 4)
+
+  account    Account    @relation(fields: [accountId], references: [id])
+  instrument Instrument @relation(fields: [instrumentSymbol], references: [symbol])
+  broker     Broker     @relation(fields: [brokerId], references: [id])
+
+  // Hot path: snapshot for trader X today.
+  // We always filter by (brokerId, accountId) and order by filledAt.
+  // This composite index covers both the tenant scoping and the time window.
+  @@index([brokerId, accountId, filledAt])
+  @@index([brokerId, filledAt])
+  @@map("fills")
+}
