@@ -1,0 +1,15 @@
+# Default: let git handle text normalization
+* text=auto eol=lf
+
+# Shell scripts must always be LF — alpine sh chokes on CRLF
+*.sh        text eol=lf
+Dockerfile  text eol=lf
+*.Dockerfile text eol=lf
+
+# Binary files
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.pdf  binary
