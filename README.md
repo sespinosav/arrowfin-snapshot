@@ -7,6 +7,15 @@ A small slice of the ArrowFin platform: a per-trader, tenant-scoped **Daily
 Snapshot** widget — open positions, day P&L (realized + unrealized), and a
 risk score — wired to a real-time WebSocket fill stream.
 
+## Demo
+
+A 60-second walkthrough of the running stack — login, snapshot load, live fill
+push over WebSocket, and the risk gauge flipping red above 75:
+
+[▶ Watch the demo (docs/arrow-demo.mp4)](docs/arrow-demo.mp4)
+
+> GitHub renders this as an inline player when viewing the README on the web.
+
 ## TL;DR (run it)
 
 ```bash
@@ -28,17 +37,17 @@ it arrive in the **Live Fills** feed over WebSocket and the totals re-compute.
 
 ### Stack ratings (1 = never used · 5 = could teach it)
 
-- TypeScript — **5**
+- TypeScript — **4**
 - Next.js (App Router) — **5** (shipped App Router in prod; comfortable with RSC vs client split)
-- NestJS — **5**
+- NestJS — **4**
 - Prisma — **5**
-- PostgreSQL — **5** (comfortable with indexes, EXPLAIN, schema migrations; not a DBA)
-- WebSockets (Socket.IO / native ws) — **5** (shipped Socket.IO in production)
-- Tailwind CSS — **5**
+- PostgreSQL — **4** (comfortable with indexes, EXPLAIN, schema migrations; not a DBA)
+- WebSockets (Socket.IO / native ws) — **4** (shipped Socket.IO in production)
+- Tailwind CSS — **4**
 - JWT / Auth — **5** (rotation, refresh flows; not crypto-author level)
-- Multi-tenant data isolation — **5** (row-level tenancy in PostgREST/RLS and NestJS + Prisma tenant-key projects)
+- Multi-tenant data isolation — **4** (row-level tenancy in PostgREST/RLS and NestJS + Prisma tenant-key projects)
 - TanStack Query — **5**
-- Redis — **4**
+- Redis — **3**
 - Docker / Compose — **4**
 
 ### Five short answers
