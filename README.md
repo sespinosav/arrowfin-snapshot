@@ -191,6 +191,46 @@ Two test files, both intentionally:
 
 ---
 
+## Frontend smoke-test checklist
+
+After `docker compose up --build`, open `http://localhost:3001` and walk through these seven checks. If all pass, the full stack (REST + JWT + tenant scoping + WebSocket rooms + Redis cache + Redis adapter) is wired correctly.
+
+**1. Login works and the JWT is persisted**
+- In the Trader Console, click **T-001**. You're redirected to `/snapshot`.
+- DevTools → Application → Local Storage → `arrowfin.token` exists (the JWT).
+- Hard-refresh: you stay logged in (no bounce to `/`).
+
+**2. Initial snapshot loads from REST**
+- DevTools → Network → there is a `GET /api/snapshot/me` request with `Authorization: Bearer …` returning `200`.
+- The page shows **Realized P&L**, **Unrealized P&L**, a **RiskGauge** with a 0–100 value, and a per-account positions table populated from the seeded fills (dataset day `2026-05-13`).
+
+**3. WebSocket connects and is tenant-scoped**
+- The **StreamPill** in the header turns green / "live" (not red "disconnected").
+- DevTools → Network → filter **WS** → a `socket.io` connection upgrades to `websocket` (status 101).
+- The first frame contains a `hello` event with `room: "tenant:BRK-…:trader:T-001"`.
+
+**4. Fill simulator → end-to-end round trip**
+- In the **Fill Simulator**, pick a symbol (e.g. `ES`), `BUY`, qty `1`, price `5210`, submit.
+- **Live Fills**: a new row appears in well under a second (proves the WS push).
+- **StatCards** and **PositionsTable** re-compute (you'll see a fresh `GET /snapshot/me` in Network — the WS event triggers an invalidation + refetch).
+- **RiskGauge** moves. Push the position large enough to clear **> 75** (e.g. qty `50` × a few orders) and the gauge flips **red + `pulseDanger` animation** and the **"⚠ HIGH EXPOSURE"** banner appears.
+
+**5. Tenant isolation (the assessment's P0 check)**
+- Log out (clear `arrowfin.token` or use a private window). Log in as a trader on **a different broker** (see `dataset/traders.csv` — `T-001..T-005` are on one broker, others are on different brokers).
+- The snapshot is **different** (different accounts, different fills).
+- With broker B open in one window, log back in as broker A in another window and submit a fill there. The broker B window must show **nothing** in Live Fills — the room key includes `brokerId`.
+
+**6. Loading / error states**
+- DevTools → Network → "Offline". The page does not crash; the loading/error state renders.
+- The StreamPill flips to "disconnected"; when you go back online it reconnects on its own.
+
+**7. Redis cache (optional, if you want to see it)**
+- Hit `F5` twice in a row → the second `/snapshot/me` returns noticeably faster (≤ ~5 ms vs ~30 ms).
+- On the host: `docker compose exec redis redis-cli KEYS 'snapshot:*'` lists `snapshot:v1:BRK-…:T-001`.
+- Submit a fill → that key disappears (invalidation), and reappears on the next GET.
+
+---
+
 ## API surface
 
 | Method | Path | Auth | Notes |
